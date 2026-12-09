@@ -1,0 +1,87 @@
+<!--
+  Custom Wazuh rules for the home SOC lab.
+  Location on the manager: /var/ossec/etc/rules/local_rules.xml
+  Validate after editing:  sudo /var/ossec/bin/wazuh-logtest
+  Then restart:            sudo systemctl restart wazuh-manager
+  Custom rule IDs must be in the 100000-120000 range.
+-->
+
+<group name="local,sshd,authentication_failures,">
+
+  <!-- 8+ failed SSH logins from the same IP within 2 minutes.
+       Parent 5760 = built-in "sshd: authentication failed". -->
+  <rule id="100100" level="10" frequency="8" timeframe="120">
+    <if_matched_sid>5760</if_matched_sid>
+    <same_source_ip />
+    <description>Lab: SSH brute force - 8+ failed logins from $(srcip) in 2 minutes</description>
+    <mitre>
+      <id>T1110.001</id>
+    </mitre>
+  </rule>
+
+  <!-- A successful SSH login from an IP that just triggered the brute-force rule.
+       Parent 5715 = built-in "sshd: authentication success". -->
+  <rule id="100101" level="14" timeframe="600">
+    <if_sid>5715</if_sid>
+    <if_matched_sid>100100</if_matched_sid>
+    <same_source_ip />
+    <description>Lab: SSH login SUCCEEDED from $(srcip) after brute force - possible compromised account</description>
+    <mitre>
+      <id>T1110</id>
+      <id>T1078</id>
+    </mitre>
+  </rule>
+
+</group>
+
+<group name="local,windows,">
+
+  <!-- 8+ failed Windows logons (Event ID 4625) from the same source address in 2 minutes. -->
+  <rule id="100110" level="10" frequency="8" timeframe="120">
+    <if_group>windows</if_group>
+    <field name="win.system.eventID">^4625$</field>
+    <same_field>win.eventdata.ipAddress</same_field>
+    <description>Lab: Windows logon brute force from $(win.eventdata.ipAddress)</description>
+    <mitre>
+      <id>T1110.001</id>
+    </mitre>
+  </rule>
+
+  <!-- A member was added to a security-enabled local group (e.g. Administrators). -->
+  <rule id="100120" level="12">
+    <if_group>windows</if_group>
+    <field name="win.system.eventID">^4732$</field>
+    <description>Lab: account added to local group $(win.eventdata.targetUserName) by $(win.eventdata.subjectUserName)</description>
+    <mitre>
+      <id>T1098</id>
+      <id>T1136.001</id>
+    </mitre>
+  </rule>
+
+  <!-- Sysmon process creation (Event ID 1) running PowerShell with an encoded command. -->
+  <rule id="100130" level="12">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.image" type="pcre2">(?i)\\powershell\.exe$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\s-(e|en|enc|enco|encod|encode|encodedcommand)\s</field>
+    <description>Lab: encoded PowerShell command executed on $(win.system.computer)</description>
+    <mitre>
+      <id>T1059.001</id>
+      <id>T1027</id>
+    </mitre>
+  </rule>
+
+</group>
+
+<group name="local,syscheck,">
+
+  <!-- File integrity monitoring: /etc/shadow read or changed. Requires the syscheck config in agent-ossec.conf. -->
+  <rule id="100140" level="12">
+    <if_sid>550</if_sid>
+    <field name="file">^/etc/shadow$</field>
+    <description>Lab: /etc/shadow modified - check for credential access or tampering</description>
+    <mitre>
+      <id>T1003.008</id>
+    </mitre>
+  </rule>
+
+</group>
